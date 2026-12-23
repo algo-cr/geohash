@@ -1,0 +1,12 @@
+name: geohash
+version: 0.1.0
+
+authors:
+  - Stephen Belanger
+
+description: |
+  Zero-dependency pure-Crystal Base32 and 64-bit integer Geohash encoder,
+  decoder, bounding-box, and neighbor calculation library.
+
+crystal: '>= 1.22.0'
+license: MIT

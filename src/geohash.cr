@@ -1,0 +1,5 @@
+require "./geohash/geohash"
+
+module Geohash
+  VERSION = "0.1.0"
+end
