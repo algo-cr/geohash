@@ -18,7 +18,7 @@ Add this to your application's `shard.yml`:
 dependencies:
   geohash:
     github: algo-cr/geohash
-    branch: main
+    version: ~> 1.0.0
 ```
 
 Run `shards install`. Zero external shard or native C library dependencies required.
