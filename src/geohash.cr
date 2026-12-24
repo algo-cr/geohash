@@ -34,5 +34,5 @@ require "./geohash/geohash"
 # ```
 module Geohash
   # Semantic version of the `geohash` shard.
-  VERSION = "0.1.0"
+  VERSION = "1.0.0"
 end
