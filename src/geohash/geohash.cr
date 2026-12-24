@@ -5,12 +5,38 @@ module Geohash
   end
 
   # Geographic bounding box of a decoded geohash cell.
+  #
+  # Stores southern/northern latitude bounds (`min_lat`, `max_lat`) and
+  # western/eastern longitude bounds (`min_lon`, `max_lon`) in decimal degrees.
+  #
+  # ```
+  # require "geohash"
+  #
+  # bounds = Geohash.decode_bounds("ezs42")
+  # bounds.contains?(42.6, -5.6) # => true
+  # lat, lon = bounds.center
+  # min_lon, min_lat, max_lon, max_lat = bounds.to_bbox
+  # ```
   struct Bounds
+    # Southern latitude bound of this cell in degrees (`-90.0..90.0`).
     getter min_lat : Float64
+
+    # Northern latitude bound of this cell in degrees (`-90.0..90.0`).
     getter max_lat : Float64
+
+    # Western longitude bound of this cell in degrees (`-180.0..180.0`).
     getter min_lon : Float64
+
+    # Eastern longitude bound of this cell in degrees (`-180.0..180.0`).
     getter max_lon : Float64
 
+    # Creates a new geographic `Bounds` with the given latitude and longitude
+    # extents in decimal degrees.
+    #
+    # ```
+    # bounds = Geohash::Bounds.new(37.7, 37.8, -122.5, -122.4)
+    # bounds.center # => {37.75, -122.45}
+    # ```
     def initialize(
       @min_lat : Float64,
       @max_lat : Float64,
@@ -20,30 +46,57 @@ module Geohash
     end
 
     # Returns the center `{lat, lon}` of this bounding box.
+    #
+    # ```
+    # bounds = Geohash::Bounds.new(0.0, 10.0, 20.0, 30.0)
+    # bounds.center # => {5.0, 25.0}
+    # ```
     @[AlwaysInline]
     def center : {Float64, Float64}
       {(@min_lat + @max_lat) * 0.5, (@min_lon + @max_lon) * 0.5}
     end
 
-    # Returns half the latitude span of this cell (`±lat_error` from `center`).
+    # Returns half the latitude span of this cell (`±lat_error` from `#center`).
+    #
+    # ```
+    # bounds = Geohash::Bounds.new(0.0, 10.0, 20.0, 30.0)
+    # bounds.lat_error # => 5.0
+    # ```
     @[AlwaysInline]
     def lat_error : Float64
       (@max_lat - @min_lat) * 0.5
     end
 
-    # Returns half the longitude span of this cell (`±lon_error` from `center`).
+    # Returns half the longitude span of this cell (`±lon_error` from `#center`).
+    #
+    # ```
+    # bounds = Geohash::Bounds.new(0.0, 10.0, 20.0, 30.0)
+    # bounds.lon_error # => 5.0
+    # ```
     @[AlwaysInline]
     def lon_error : Float64
       (@max_lon - @min_lon) * 0.5
     end
 
     # Returns `true` if `(lat, lon)` lies within or on the boundary of this cell.
+    #
+    # ```
+    # bounds = Geohash.decode_bounds("ezs42")
+    # bounds.contains?(42.6, -5.6) # => true
+    # bounds.contains?(0.0, 0.0)   # => false
+    # ```
     @[AlwaysInline]
     def contains?(lat : Float64, lon : Float64) : Bool
       lat >= @min_lat && lat <= @max_lat && lon >= @min_lon && lon <= @max_lon
     end
 
-    # Returns the bounding box in `{min_lon, min_lat, max_lon, max_lat}` order.
+    # Returns the bounding box in `{min_lon, min_lat, max_lon, max_lat}` order
+    # (OGC / GeoJSON bbox convention).
+    #
+    # ```
+    # bounds = Geohash::Bounds.new(10.0, 20.0, 30.0, 40.0)
+    # bounds.to_bbox # => {30.0, 10.0, 40.0, 20.0}
+    # ```
     @[AlwaysInline]
     def to_bbox : {Float64, Float64, Float64, Float64}
       {@min_lon, @min_lat, @max_lon, @max_lat}
@@ -129,6 +182,14 @@ module Geohash
   #
   # Raises `Geohash::Error` if `precision` is outside `1..12`, or if `lat`/`lon`
   # are non-finite or outside `[-90, 90]` / `[-180, 180]`.
+  #
+  # ```
+  # require "geohash"
+  #
+  # Geohash.encode(37.7749, -122.4194) # => "9q8yyk8yt"
+  # Geohash.encode(42.6, -5.6, 5)      # => "ezs42"
+  # Geohash.encode(0.0, 0.0, 9)        # => "s00000000"
+  # ```
   def self.encode(lat : Float64, lon : Float64, precision : Int32 = 9) : String
     if precision < MIN_PRECISION || precision > MAX_PRECISION
       raise Error.new("Geohash precision must be between #{MIN_PRECISION} and #{MAX_PRECISION}, got #{precision}")
@@ -143,10 +204,16 @@ module Geohash
   #
   # The numeric ordering of the returned `UInt64` matches the lexicographic
   # ordering of Base32 geohashes, making it suitable for fast spatial sorting
-  # and indexing.
+  # and B-Tree indexing.
   #
   # Raises `Geohash::Error` if `lat`/`lon` are non-finite or outside
   # `[-90, 90]` / `[-180, 180]`.
+  #
+  # ```
+  # Geohash.encode_u64(-90.0, -180.0) # => 0_u64
+  # Geohash.encode_u64(0.0, 0.0)      # => 0xC000_0000_0000_0000_u64
+  # Geohash.encode_u64(90.0, 180.0)   # => UInt64::MAX
+  # ```
   def self.encode_u64(lat : Float64, lon : Float64) : UInt64
     validate_coordinates(lat, lon)
     lon_q = quantize_lon(lon)
@@ -154,7 +221,13 @@ module Geohash
     interleave(lon_q, lat_q)
   end
 
-  # Decodes a 64-bit integer geohash into its bounding box.
+  # Decodes a 64-bit integer geohash into its `Bounds` cell.
+  #
+  # ```
+  # u64 = Geohash.encode_u64(37.7749, -122.4194)
+  # bounds = Geohash.decode_u64_bounds(u64)
+  # bounds.contains?(37.7749, -122.4194) # => true
+  # ```
   def self.decode_u64_bounds(hash : UInt64) : Bounds
     lon_bits = compact_bits(hash >> 1)
     lat_bits = compact_bits(hash)
@@ -168,6 +241,13 @@ module Geohash
   end
 
   # Decodes a 64-bit integer geohash into its center `{lat, lon}` coordinates.
+  #
+  # ```
+  # u64 = Geohash.encode_u64(37.7749, -122.4194)
+  # lat, lon = Geohash.decode_u64(u64)
+  # (lat - 37.7749).abs < 1e-7   # => true
+  # (lon - -122.4194).abs < 1e-7 # => true
+  # ```
   def self.decode_u64(hash : UInt64) : {Float64, Float64}
     lon_bits = compact_bits(hash >> 1)
     lat_bits = compact_bits(hash)
@@ -177,9 +257,15 @@ module Geohash
     }
   end
 
-  # Decodes a Base32 geohash string (case-insensitive) into its `Bounds`.
+  # Decodes a Base32 geohash string (case-insensitive, arbitrary non-empty
+  # length) into its `Bounds`.
   #
   # Raises `Geohash::Error` if `hash` is empty or contains invalid characters.
+  #
+  # ```
+  # bounds = Geohash.decode_bounds("ezs42")
+  # bounds.contains?(42.6, -5.6) # => true
+  # ```
   def self.decode_bounds(hash : String) : Bounds
     len = hash.bytesize
     raise Error.new("Geohash cannot be empty") if len == 0
@@ -201,13 +287,29 @@ module Geohash
     end
   end
 
-  # Decodes a Base32 geohash string into its bounding box tuple
-  # `{min_lon, min_lat, max_lon, max_lat}` (OGC / GeoJSON bbox order).
+  # Decodes a Base32 geohash string (case-insensitive) into its bounding box
+  # tuple `{min_lon, min_lat, max_lon, max_lat}` (OGC / GeoJSON bbox order).
+  #
+  # Raises `Geohash::Error` if `hash` is empty or contains invalid characters.
+  #
+  # ```
+  # min_lon, min_lat, max_lon, max_lat = Geohash.decode_bbox("ezs42")
+  # min_lon < -5.6 && -5.6 < max_lon # => true
+  # ```
   def self.decode_bbox(hash : String) : {Float64, Float64, Float64, Float64}
     decode_bounds(hash).to_bbox
   end
 
-  # Decodes a Base32 geohash string into its center `{lat, lon}` coordinates.
+  # Decodes a Base32 geohash string (case-insensitive) into its center
+  # `{lat, lon}` coordinates.
+  #
+  # Raises `Geohash::Error` if `hash` is empty or contains invalid characters.
+  #
+  # ```
+  # lat, lon = Geohash.decode("ezs42")
+  # (lat - 42.6).abs < 0.03 # => true
+  # (lon - -5.6).abs < 0.03 # => true
+  # ```
   def self.decode(hash : String) : {Float64, Float64}
     len = hash.bytesize
     raise Error.new("Geohash cannot be empty") if len == 0
@@ -225,13 +327,19 @@ module Geohash
   end
 
   # Returns the adjacent geohash in `direction` (`:n`, `:ne`, `:e`, `:se`,
-  # `:s`, `:sw`, `:w`, `:nw`).
+  # `:s`, `:sw`, `:w`, `:nw`). Input is case-insensitive and the returned
+  # geohash is lowercase.
   #
   # Longitude wraps seamlessly across the antimeridian (±180°), and latitude
   # wraps modulo the cell grid height at the poles so every cell has a well-
   # defined neighbor in all 8 directions.
   #
   # Raises `Geohash::Error` if `hash` is empty/invalid or `direction` is unknown.
+  #
+  # ```
+  # Geohash.neighbor("ezs42", :n) # => "ezs48"
+  # Geohash.neighbor("ezs42", :w) # => "ezefr"
+  # ```
   def self.neighbor(hash : String, direction : Symbol) : String
     len = hash.bytesize
     raise Error.new("Geohash cannot be empty") if len == 0
@@ -267,7 +375,16 @@ module Geohash
   # Returns all 8 adjacent geohashes keyed by compass direction
   # (`:n`, `:ne`, `:e`, `:se`, `:s`, `:sw`, `:w`, `:nw`).
   #
+  # Input is case-insensitive and returned geohashes are lowercase.
   # Raises `Geohash::Error` if `hash` is empty or contains invalid characters.
+  #
+  # ```
+  # nb = Geohash.neighbors("ezs42")
+  # nb[:n]  # => "ezs48"
+  # nb[:ne] # => "ezs49"
+  # nb[:e]  # => "ezs43"
+  # nb[:w]  # => "ezefr"
+  # ```
   def self.neighbors(hash : String) : Hash(Symbol, String)
     len = hash.bytesize
     raise Error.new("Geohash cannot be empty") if len == 0
